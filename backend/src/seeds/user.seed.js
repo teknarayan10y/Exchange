@@ -1,4 +1,6 @@
 import { config } from "dotenv";
+import bcrypt from "bcryptjs";
+import mongoose from "mongoose";
 import { connectDB } from "../lib/db.js";
 import User from "../models/user.model.js";
 
@@ -104,10 +106,28 @@ const seedDatabase = async () => {
   try {
     await connectDB();
 
-    await User.insertMany(seedUsers);
-    console.log("Database seeded successfully");
+    const salt = await bcrypt.genSalt(10);
+    const hashedUsers = await Promise.all(
+      seedUsers.map(async (user) => ({
+        ...user,
+        password: await bcrypt.hash(user.password, salt),
+      }))
+    );
+
+    let insertedCount = 0;
+    for (const user of hashedUsers) {
+      const exists = await User.exists({ email: user.email });
+      if (!exists) {
+        await User.create(user);
+        insertedCount += 1;
+      }
+    }
+
+    console.log(`Database seeded successfully (${insertedCount} new users added)`);
   } catch (error) {
     console.error("Error seeding database:", error);
+  } finally {
+    await mongoose.disconnect();
   }
 };
 
